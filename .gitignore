@@ -1,0 +1,143 @@
+# DIOXUS Platform .gitignore
+
+# Binaries
+*.exe
+*.dll
+*.so
+*.dylib
+syscgo
+installer
+*.test
+test_*.go
+*.out
+
+# Go workspace
+go.work
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+*.backup
+
+# Development
+.beads/
+.archive/
+sysc_src/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# AI/Editor config files
+CLAUDE.md
+opencode.json
+syscgo-tui
+flf2bit
+
+# Development/design documents (internal only)
+*_DESIGN.md
+*_SYSTEM.md
+DESIGN_*.md
+NOTES.md
+TODO.md
+UPDATE_GUIDE.md
+
+# Node / JS
+node_modules/
+package-lock.json
+yarn.lock
+
+# Electron / Desktop Build Artifacts
+FloydDesktop/dist/
+FloydDesktop/dist-electron/
+FloydDesktop/dist-renderer/
+*.dmg
+*.dmg.blockmap
+*.zip.blockmap
+*.asar
+
+# Chrome Extension Build
+FloydChromeBuild/floydchrome/dist/
+
+# Rust
+target/
+Cargo.lock
+**/*.rs.bk
+*.pdb
+
+# Model files (too large for git)
+*.gguf
+*.gguf.bak
+models/
+checkpoints/
+
+# Environment files with SECRETS
+.env
+*.env
+*.env.local
+*.env.*.local
+*.env.production
+*.env.*.production
+*.key
+*.secret
+*credentials*
+secrets/
+secrets/**/*
+.vscode/settings.json
+
+# Database files
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Logs
+*.log
+logs/
+
+# Coverage
+*.profraw
+*.profdata
+
+# Screenshots and generated images
+Screenshot*.png
+Gemini_Generated_Image*
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+venv/
+ENV/
+.venv
+
+# MkDocs
+site/
+.mkdocs_cache/
+
+# Documentation
+FloydDesktopWeb/.env.local
+INK/floyd-cli/.env
+scripts/verify-ipc-flow.ts
+scripts/verify-connection.ts

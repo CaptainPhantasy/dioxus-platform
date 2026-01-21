@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = [
+    "cli-app",
+    "shared",
+    "ui",
+    "server",
+    "core_engine",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+authors = []
+license = ""
+
+[workspace.dependencies]
+dioxus = "0.7.2"
+dioxus-desktop = "0.7.2"
