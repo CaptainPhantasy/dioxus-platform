@@ -3,7 +3,6 @@ mod inference;
 pub use inference::{InferenceRequest, TokenEvent, ModelManager};
 
 use anyhow::Result;
-use std::path::PathBuf;
 
 #[tokio::main]
 async fn main() -> Result<()> {

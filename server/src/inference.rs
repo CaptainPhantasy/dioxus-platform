@@ -185,6 +185,7 @@ pub struct InferenceRequest {
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[allow(dead_code)]
 pub struct InferenceResponse {
     pub text: String,
     pub prompt_tokens: usize,

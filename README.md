@@ -1,20 +1,21 @@
 # 🧠 Legacy AI Foundry - DIOXUS Platform
 
-**Local LLM Inference Platform for Client Deployments**  
-**Last Updated:** January 20, 2026  
-**Status:** 🚀 Production Ready (Pending Gap Implementation)
+**Local LLM Inference Platform for Client Deployments**
+**Last Updated:** January 22, 2026
+**Status:** 🚧 Development Prototype (Not Production Ready)
 
 ---
 
 ## 📋 Quick Overview
 
-**DIOXUS** is Legacy AI's local inference platform running Google's Gemma 3 (12B) on Apple Silicon M4 with Metal acceleration. It provides enterprise-grade features for client deployments including authentication, billing, monitoring, and OpenAI-compatible APIs.
+**DIOXUS** is Legacy AI's local inference platform running Google's Gemma 3 (12B) on Apple Silicon M4 with Metal acceleration. It provides a Rust-based HTTP API server with desktop UI for local inference.
 
 ### Current State
 - ✅ **Core Infrastructure**: Rust/Axum server with llama.cpp integration
 - ✅ **Real Inference**: Metal GPU acceleration confirmed working
-- ⏳ **Business Features**: 8 critical gaps identified for client readiness
-- 📊 **Implementation Plan**: Complete with verification receipts
+- ✅ **Database Schema**: SQLite with users, API keys, usage records tables
+- ⏳ **Business Features**: Authentication, billing, and OpenAI compatibility **NOT IMPLEMENTED**
+- 📊 **Assessment**: Development prototype requiring ~15-20 hours for client readiness
 
 ---
 
@@ -23,7 +24,6 @@
 ### Prerequisites
 - macOS 15+ (Apple Silicon M4 recommended)
 - Rust toolchain (`rustup update`)
-- OrbStack (for local PostgreSQL)
 - Hugging Face CLI (for model download)
 
 ### Installation
@@ -47,16 +47,32 @@ chmod +x preflight.sh
 ./preflight.sh
 ```
 
+### Launching the Server
+
+```bash
+# Using launch script (recommended)
+chmod +x launch.sh
+./launch.sh
+
+# Or manually
+MODEL_PATH=./google_gemma-3-12b-it-Q4_K_M.gguf PORT=8080 ./target/release/server
+```
+
 ### Testing
 
 ```bash
 # Health check
 curl http://localhost:8080/health
 
-# Inference test
+# Inference test (non-streaming)
 curl -X POST http://localhost:8080/inference/generate \
   -H "Content-Type: application/json" \
   -d '{"prompt": "Hello Gemma 3!"}'
+
+# Streaming inference (SSE)
+curl -X POST http://localhost:8080/inference/stream \
+  -H "Content-Type: application/json" \
+  -d '{"prompt": "Tell me a short story."}'
 ```
 
 ---
@@ -66,22 +82,22 @@ curl -X POST http://localhost:8080/inference/generate \
 ```
 ┌─────────────────────────────────────────────┐
 │          Client Applications               │
-│  (Streamlit, Tauri, CLI, Custom Apps)      │
+│  (Desktop UI, CLI, Custom Apps)            │
 └─────────────────┬───────────────────────────┘
-                  │ OpenAI-Compatible API
+                  │ Custom HTTP API
 ┌─────────────────▼───────────────────────────┐
 │       Axum Web Server (Rust)               │
-│  - /v1/chat/completions                    │
-│  - /v1/completions                         │
-│  - /v1/models                              │
-│  - /v1/usage                               │
+│  - /health                                  │
+│  - /inference/generate                      │
+│  - /inference/stream                        │
 └─────────────────┬───────────────────────────┘
                   │
 ┌─────────────────▼───────────────────────────┐
-│    Authentication & Billing Layer          │
-│  - API Key Validation (SHA-256)            │
-│  - Rate Limiting (60 req/min)              │
-│  - Token Counting & Usage Tracking         │
+│    Database Schema (SQLite)                 │
+│  - users                                    │
+│  - api_keys                                 │
+│  - usage_records                            │
+│  Status: Schema created, NOT USED           │
 └─────────────────┬───────────────────────────┘
                   │
 ┌─────────────────▼───────────────────────────┐
@@ -89,13 +105,7 @@ curl -X POST http://localhost:8080/inference/generate \
 │  - Gemma 3 12B (Q4_K_M quantization)       │
 │  - Metal GPU Acceleration                  │
 │  - 32,768 token context window             │
-└─────────────────┬───────────────────────────┘
-                  │
-┌─────────────────▼───────────────────────────┐
-│         PostgreSQL Database                │
-│  - Users & API Keys                        │
-│  - Usage Records                           │
-│  - Billing Data                            │
+│  - Spawned via CLI wrapper pattern         │
 └─────────────────────────────────────────────┘
 ```
 
@@ -110,9 +120,9 @@ curl -X POST http://localhost:8080/inference/generate \
 | **Context Window** | 32,768 tokens |
 | **Hardware** | Apple Silicon M4 |
 | **Acceleration** | Metal GPU (MPS) |
-| **Server Port** | 8080 (current) → 3000 (target) |
-| **Database** | PostgreSQL 16 (OrbStack) |
-| **API Compatibility** | OpenAI v1 |
+| **Server Port** | 8080 (configurable via PORT env var) |
+| **Database** | SQLite (`legacy_ai.db`) |
+| **API Style** | Custom HTTP endpoints |
 
 ---
 
@@ -123,108 +133,137 @@ DIOXUS/
 ├── server/              # Axum web server
 │   ├── src/
 │   │   ├── main.rs      # Entry point
-│   │   ├── lib.rs       # HTTP routing
-│   │   └── inference.rs # llama.cpp integration
+│   │   ├── lib.rs       # HTTP routing + DB schema
+│   │   └── inference.rs # llama.cpp CLI wrapper
+│   └── Cargo.toml
+├── ui/                  # Dioxus desktop UI
+│   ├── src/
+│   │   ├── main.rs      # Desktop app entry
+│   │   ├── app.rs       # Main component
+│   │   └── components/
+│   │       └── chat.rs  # Chat interface with SSE
+│   └── Cargo.toml
+├── cli-app/             # Command-line interface
+│   ├── src/main.rs      # CLI with clap
+│   └── Cargo.toml
+├── shared/              # Shared utilities
+│   ├── src/
+│   │   ├── lib.rs       # AppState
+│   │   ├── models.rs    # DataItem
+│   │   └── state.rs     # KeyValueStore
 │   └── Cargo.toml
 ├── brain_src/           # llama.cpp build
 │   └── build/bin/llama-cli
-├── ui/                  # Dioxus desktop UI
-├── core_engine/         # Tool execution framework
-├── cli-app/             # Command-line interface
-├── shared/              # Shared utilities
-├── google_gemma-3-12b-it-Q4_K_M.gguf  # Model file
+├── google_gemma-3-12b-it-Q4_K_M.gguf  # Model file (6.8GB)
+├── legacy_ai.db         # SQLite database (auto-created)
 ├── preflight.sh         # Memory optimization
-└── docs/                # Additional documentation
+├── launch.sh            # Server launch script
+└── CODE_REVIEW_VERIFICATION.md  # Detailed code review
 ```
 
 ---
 
-## 🚧 Production Readiness
+## 🚧 Implementation Status
 
 ### ✅ Working Components
-- Metal GPU initialization and acceleration
-- llama.cpp process spawning and stdout capture
-- SSE streaming token delivery
-- Basic HTTP endpoints (health, inference)
-- Desktop UI (Dioxus)
 
-### ⏳ Implementation Required (8 Critical Gaps)
+#### Core Infrastructure
+- ✅ Rust/Axum web server on port 8080
+- ✅ llama.cpp CLI wrapper (llama-cli process spawning)
+- ✅ Metal GPU acceleration (`-n-gpu-layers -1`)
+- ✅ SQLite database with schema initialization
+- ✅ SSE streaming token delivery
+- ✅ Desktop UI (Dioxus 0.7) with chat interface
+- ✅ CLI application (clap-based)
 
-**Gap 1: Database (PostgreSQL)** - 30 min
-- Persistent storage for users, API keys, usage records
-- OrbStack integration for local development
+#### API Endpoints (Implemented)
+- ✅ `GET /health` - Health check
+- ✅ `POST /inference/generate` - Non-streaming inference
+- ✅ `POST /inference/stream` - Streaming inference (SSE)
 
-**Gap 2: Authentication** - 2 hours
-- API key generation (SHA-256 hashed)
-- Request validation middleware
-- Admin endpoints for user management
+### ❌ NOT IMPLEMENTED (Critical Gaps)
 
-**Gap 3: Billing & Usage Tracking** - 3 hours
-- Token counting (prompt + completion)
-- Usage records per API key
-- `/v1/usage` endpoint for billing
+#### Authentication & Security
+- ❌ API key generation/validation
+- ❌ Request authentication middleware
+- ❌ User registration endpoints
+- ❌ SHA-256 key hashing (schema exists, unused)
+- ❌ Rate limiting (60 req/min claimed, not implemented)
 
-**Gap 4: OpenAI-Compatible API** - 4 hours
-- `/v1/chat/completions` endpoint
-- `/v1/completions` endpoint
-- `/v1/models` endpoint
-- Streaming SSE responses
+#### Billing & Usage
+- ❌ Token counting (prompt + completion)
+- ❌ Usage record insertion
+- ❌ `/v1/usage` endpoint (schema exists, unused)
 
-**Gap 5: Python SDK** - 3 hours
-- `legacy-ai` PyPI package
-- OpenAI-compatible client interface
-- Retry logic with exponential backoff
+#### OpenAI-Compatible API
+- ❌ `/v1/chat/completions` endpoint
+- ❌ `/v1/completions` endpoint
+- ❌ `/v1/models` endpoint
+- ❌ OpenAI request/response format
 
-**Gap 6: Monitoring & Metrics** - 2 hours
-- Prometheus `/metrics` endpoint
-- Request latency histograms
-- Grafana dashboard JSON
+#### Monitoring & SDKs
+- ❌ Prometheus `/metrics` endpoint
+- ❌ Python SDK (`legacy-ai` PyPI package)
+- ❌ Example applications (Streamlit, Tauri, CLI bots)
 
-**Gap 7: Example Applications** - 4 hours
-- Chat Assistant (Streamlit)
-- Document Analyzer (Tauri)
-- Code Review Bot (CLI)
+---
 
-**Gap 8: Documentation** - 3 hours
-- Quick Start guide
-- API reference
-- SDK documentation
-- Tutorials
+## 🔍 Known Issues
 
-**Total Implementation Time:** ~21.5 hours (3-4 days)
+### Port Configuration Mismatch
+- **Issue:** Desktop UI hardcoded to `localhost:3000`, server runs on `localhost:8080`
+- **Location:** `ui/src/app.rs:35,37,111`, `ui/src/components/chat.rs:156`
+- **Impact:** Desktop UI cannot connect to server without manual code changes
+- **Fix Needed:** Make UI port configurable via environment variable
+
+### Unused Database Schema
+- **Issue:** Complete database schema created but no code uses it
+- **Tables:** `users`, `api_keys`, `usage_records`
+- **Impact:** No authentication, billing, or usage tracking
+- **Fix Needed:** Implement endpoints that use these tables
+
+### Duplicate Model Definitions
+- **Issue:** `User`, `ApiKey`, `UsageRecord` defined in both `shared/` and `server/src/lib.rs`
+- **Impact:** Code duplication, maintenance burden
+- **Fix Needed:** Use `shared` types from `shared` crate
+
+### Inference Response Type Unused
+- **Issue:** `InferenceResponse` struct defined but never constructed
+- **Location:** `server/src/inference.rs:189`
+- **Impact:** Dead code, marked `#[allow(dead_code)]`
+- **Fix Needed:** Implement proper token counting and response structuring
 
 ---
 
 ## 📚 Documentation
 
 ### Core Documents
-- **[CRITICAL_GAPS_IMPLEMENTATION.md](./CRITICAL_GAPS_IMPLEMENTATION.md)** - Complete implementation plan with code snippets and verification receipts
-- **[VERIFICATION_RECEIPTS_ALL.md](./VERIFICATION_RECEIPTS_ALL.md)** - Executable commands to verify each component works
-- **[USER_STORIES_WEEK.md](./USER_STORIES_WEEK.md)** - Week-long user stories for Douglas Talley (50% internal, 50% client work)
-- **[MOCK_UNFINISHED_ASSESSMENT.md](./MOCK_UNFINISHED_ASSESSMENT.md)** - Detailed assessment of mock/unfinished components
+- **[CODE_REVIEW_VERIFICATION.md](./CODE_REVIEW_VERIFICATION.md)** - Comprehensive code review with verification receipts
+- **[CRITICAL_GAPS_IMPLEMENTATION.md](./CRITICAL_GAPS_IMPLEMENTATION.md)** - Original implementation plan
+- **[VERIFICATION_RECEIPTS_ALL.md](./VERIFICATION_RECEIPTS_ALL.md)** - Executable verification commands
+- **[USER_STORIES_WEEK.md](./USER_STORIES_WEEK.md)** - Week-long user stories
 
 ### Technical Reports
-- **[METAL_VERIFICATION_REPORT.md](./METAL_VERIFICATION_REPORT.md)** - Metal GPU initialization and utilization verification
+- **[METAL_VERIFICATION_REPORT.md](./METAL_VERIFICATION_REPORT.md)** - Metal GPU verification
 
 ---
 
-## 🔐 Security & Deployment
+## 🔐 Security & Deployment (Planned, Not Implemented)
 
-### API Keys
-API keys use SHA-256 hashing and are stored securely in PostgreSQL. Keys follow the format:
-```
-lai_<UUID>_<UUID>
-```
+### Planned API Keys
+Format: `lai_<UUID>_<UUID>`
+Storage: SHA-256 hashed in SQLite
+Status: ❌ Not implemented
 
-### Rate Limiting
-- Default: 60 requests per minute per API key
-- Configurable via environment variables
-- Returns HTTP 429 when limit exceeded
+### Planned Rate Limiting
+Default: 60 requests per minute per API key
+Status: ❌ Not implemented
 
 ### Database
-- PostgreSQL 16 running in OrbStack
-- Automatic backups via Docker volumes
+- SQLite 3 with automatic schema creation
+- File location: `./legacy_ai.db`
 - Connection pooling via sqlx
+- Status: ✅ Schema created, ❌ No queries use it
 
 ---
 
@@ -240,6 +279,9 @@ ls -lh target/release/server
 
 # Check port availability
 lsof -i :8080
+
+# Check logs
+tail -f server_startup.log
 ```
 
 ### High memory usage
@@ -288,34 +330,60 @@ Metal GPU provides 40-80% utilization during inference:
 
 ## 🚀 Next Steps
 
-1. **Review Implementation Plan**
-   ```bash
-   cat CRITICAL_GAPS_IMPLEMENTATION.md
-   ```
+### For Development Use
+1. **Port Configuration Fix** (CRITICAL - 15 min)
+   - Make UI port configurable
+   - Update desktop UI to use correct server port
 
-2. **Implement Gaps 1-5** (Blockers)
-   - Database, Auth, Billing, OpenAI API, SDK
+2. **Remove Warnings** (COMPLETED)
+   - ✅ Removed unused imports
+   - ✅ Added `#[allow(dead_code)]` to unused structs
+   - ✅ Clean build achieved
 
-3. **Implement Gaps 6-8** (High Priority)
-   - Monitoring, Examples, Documentation
+### For Client Deployment (15-20 hours)
 
-4. **Verify All Components**
-   ```bash
-   # Run verification script
-   bash verify_all_gaps.sh
-   ```
+#### Phase 1: Authentication (3-4 hours)
+- User registration endpoint
+- API key generation with SHA-256 hashing
+- Authentication middleware
+- Request validation
 
-5. **Deploy to Staging**
-   - Onboard first pilot client
-   - Gather feedback and iterate
+#### Phase 2: OpenAI Compatibility (4-6 hours)
+- `/v1/chat/completions` endpoint
+- `/v1/completions` endpoint
+- `/v1/models` endpoint
+- `/v1/usage` endpoint
+- Request/response format matching
+
+#### Phase 3: Billing & Usage (2-3 hours)
+- Token counting logic
+- Usage record insertion
+- Billing queries
+
+#### Phase 4: Monitoring (2 hours)
+- Prometheus `/metrics` endpoint
+- Request latency histograms
+- Grafana dashboard
+
+#### Phase 5: Python SDK (3 hours)
+- `legacy-ai` PyPI package
+- OpenAI-compatible client
+- Retry logic with exponential backoff
+
+#### Phase 6: Examples & Docs (3-4 hours)
+- Streamlit chat assistant
+- Tauri document analyzer
+- CLI code review bot
+- API documentation
+- Quick start guide
 
 ---
 
 ## 📞 Support
 
-**Developer:** Douglas Talley  
-**Role:** Founder & Solo Developer, Legacy AI  
-**Platform:** DIOXUS - Local LLM Inference  
+**Developer:** Douglas Talley
+**Role:** Founder & Solo Developer, Legacy AI
+**Platform:** DIOXUS - Local LLM Inference
 **Model:** Google Gemma 3 12B (Q4_K_M)
 
 ---
@@ -323,6 +391,17 @@ Metal GPU provides 40-80% utilization during inference:
 ## 📜 License
 
 This is a local development environment for running Gemma 3. Please comply with Google's Gemma 3 license terms.
+
+---
+
+## 🔄 Recent Changes
+
+**2026-01-22:**
+- ✅ Fixed compilation warnings (unused imports, dead code)
+- ✅ Added UUID and chrono support for database models
+- ✅ Created comprehensive code review document
+- ✅ Verified build and runtime functionality
+- ⚠️ Identified critical gaps between documentation and implementation
 
 ---
 

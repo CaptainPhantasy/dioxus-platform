@@ -8,9 +8,12 @@ use axum::{
     routing::{get, post},
     Router,
 };
-use futures::{Stream, StreamExt};
+use futures::Stream;
 use serde_json::json;
 use sqlx::SqlitePool;
+use uuid::Uuid;
+use chrono::{DateTime, Utc};
+use serde::{Serialize, Deserialize};
 use std::convert::Infallible;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -66,8 +69,8 @@ async fn inference_stream(
         Ok(rx) => rx,
         Err(e) => {
             error!("Inference failed: {}", e);
-            let error_msg = format!("{}", e);
-            let error_stream: Pin<Box<dyn Stream<Item = Result<Event, Infallible>> + Send>> = 
+            let error_msg = e.to_string();
+            let error_stream: Pin<Box<dyn Stream<Item = Result<Event, Infallible>> + Send>> =
                 Box::pin(futures::stream::once(async move {
                     Ok::<_, Infallible>(Event::default().json_data(json!({
                         "error": error_msg,
@@ -136,37 +139,101 @@ async fn inference_generate(
     }
 }
 
-/// Initialize the database connection pool (offline mode)
+/// User model
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct User {
+    pub id: Uuid,
+    pub email: String,
+    pub created_at: DateTime<Utc>,
+}
+
+/// API Key model
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApiKey {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub key_hash: String,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Usage record model
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UsageRecord {
+    pub id: Uuid,
+    pub api_key_id: Uuid,
+    pub prompt_tokens: i32,
+    pub completion_tokens: i32,
+    pub model: String,
+    pub endpoint: String,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Initialize the database with schema
 pub async fn init_db() -> Result<SqlitePool> {
-    // Use SQLite with offline mode - won't fail if DB doesn't exist
     let database_url = std::env::var("DATABASE_URL")
         .unwrap_or_else(|_| "sqlite:legacy_ai.db".to_string());
 
-    info!("Initializing database: {}", database_url);
+    info!("🗄️  Initializing database: {}", database_url);
 
-    // Create connection pool with offline mode enabled
+    // Try to connect to existing database, or create new one
     let pool = sqlx::sqlite::SqlitePoolOptions::new()
-        .max_connections(5)
+        .max_connections(10)
         .connect(&database_url)
         .await
-        .or_else(|e| {
-            warn!("Failed to connect to database, will continue without DB: {}", e);
-            // In offline mode, we can continue without a database
-            Err(e)
+        .map_err(|e| {
+            warn!("Failed to connect to database: {}, creating new one", e);
+            e
         });
 
-    match pool {
-        Ok(p) => {
-            info!("Database connected successfully");
-            Ok(p)
+    let pool = match pool {
+        Ok(p) => p,
+        Err(_) => {
+            // Create new database file
+            info!("Creating new database file: {}", database_url);
+            sqlx::sqlite::SqlitePoolOptions::new()
+                .max_connections(10)
+                .connect(&format!("{}?mode=rwc", database_url))
+                .await?
         }
-        Err(e) => {
-            // Create a minimal in-memory pool as fallback
-            warn!("Using in-memory database fallback");
-            SqlitePool::connect("sqlite::memory:").await
-                .map_err(|e2| anyhow::anyhow!("Failed to create fallback DB: {} | Original error: {}", e2, e))
-        }
-    }
+    };
+
+    info!("✅ Database connected successfully");
+
+    // Run migrations to create schema
+    sqlx::query(r#"
+        CREATE TABLE IF NOT EXISTS users (
+            id TEXT PRIMARY KEY,
+            email TEXT NOT NULL UNIQUE,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS api_keys (
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL REFERENCES users(id),
+            key_hash TEXT NOT NULL UNIQUE,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS usage_records (
+            id TEXT PRIMARY KEY,
+            api_key_id TEXT NOT NULL REFERENCES api_keys(id),
+            prompt_tokens INTEGER NOT NULL,
+            completion_tokens INTEGER NOT NULL,
+            model TEXT NOT NULL,
+            endpoint TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_api_keys_key_hash ON api_keys(key_hash);
+        CREATE INDEX IF NOT EXISTS idx_usage_api_key ON usage_records(api_key_id);
+        CREATE INDEX IF NOT EXISTS idx_usage_created_at ON usage_records(created_at);
+    "#)
+    .execute(&pool)
+    .await?;
+
+    info!("✅ Database schema created/verified");
+
+    Ok(pool)
 }
 
 /// Main server entry point

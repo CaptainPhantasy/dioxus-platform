@@ -18,9 +18,10 @@ reqwest = { version = "0.12", features = ["json", "stream"] }
 candle-core = { version = "0.8.2", features = ["metal", "accelerate"] }
 tokenizers = { version = "0.19" }
 
-# Database - Offline mode support
-# Note: sqlx doesn't have an 'offline' feature - we handle offline mode at runtime
-sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite"] }
+# Database - SQLite with local file storage
+sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite", "uuid", "chrono"] }
+uuid = { version = "1.0", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
 
 # Async utilities
 futures = "0.3"
