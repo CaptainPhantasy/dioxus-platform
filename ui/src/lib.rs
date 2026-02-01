@@ -7,3 +7,4 @@ pub mod components;
 
 pub use app::{App, Route, HomeContent, AboutContent, SettingsContent};
 pub use components::chat::ChatContent;
+pub use components::terminal::Terminal;

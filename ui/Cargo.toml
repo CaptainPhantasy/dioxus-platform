@@ -18,3 +18,11 @@ async-stream = "0.3"
 
 # Time handling
 chrono = "0.4"
+
+# Static CSS caching
+once_cell = "1.19"
+
+# Terminal PTY integration
+portable-pty = "0.8"
+vte = "0.13"
+regex = "1.10"

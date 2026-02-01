@@ -1,7 +1,22 @@
+//! Chat Component - LLM Interface with SSE Streaming
+
 use dioxus::prelude::*;
+use dioxus_core::Task;
 use serde_json::Value;
 
-/// Chat message - using use_signal, NOT use_state
+// === SERVER CONFIGURATION ===
+const DEFAULT_SERVER_URL: &str = "http://localhost:8080";
+
+fn server_url() -> String {
+    std::env::var("LEGACY_AI_SERVER_URL")
+        .unwrap_or_else(|_| DEFAULT_SERVER_URL.to_string())
+}
+
+fn inference_endpoint() -> String {
+    format!("{}/inference/stream", server_url())
+}
+
+// === CHAT MESSAGE MODEL ===
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChatMessage {
     pub role: String,
@@ -9,40 +24,43 @@ pub struct ChatMessage {
     pub timestamp: String,
 }
 
-/// Chat Content Component with SSE streaming
+// === MAIN CHAT COMPONENT ===
 #[component]
 pub fn ChatContent() -> Element {
-    // All state uses use_signal (Dioxus v0.7.2 requirement)
-    let mut messages = use_signal(|| vec![
+    // State
+    let messages = use_signal(|| vec![
         ChatMessage {
             role: "assistant".to_string(),
-            content: "Hello! I'm the Legacy AI assistant powered by Metal-accelerated inference. How can I help you today?".to_string(),
+            content: "Hello! I'm Legacy AI, powered by Gemma 3 running locally on your Mac. How can I help you today?".to_string(),
             timestamp: chrono::Utc::now().to_rfc3339(),
         }
     ]);
     let mut input = use_signal(|| String::new());
-    let mut is_loading = use_signal(|| false);
-    let mut current_response = use_signal(|| String::new());
-    let mut error_message = use_signal(|| Option::<String>::None);
+    let is_loading = use_signal(|| false);
+    let current_response = use_signal(|| String::new());
+    let error_message = use_signal(|| Option::<String>::None);
+    let current_task = use_signal(|| Option::<Task>::None);
+
+    // Status text
+    let server_addr = server_url();
+    let status_text = if *is_loading.read() {
+        format!("🔄 Connected to {}", server_addr)
+    } else {
+        format!("✅ Ready - Server on {}", server_addr)
+    };
 
     rsx! {
         div { class: "chat-container",
-            // Chat header
+            // Chat Header
             div { class: "chat-header",
-                h2 { "Legacy AI - Metal Accelerated" }
-                p { class: "chat-status",
-                    if *is_loading.read() {
-                        "🔄 Connected to localhost:3000"
-                    } else {
-                        "✅ Ready - Server on localhost:3000"
-                    }
-                }
+                h2 { "LEGACY AI CHAT" }
+                p { class: "chat-status", "{status_text}" }
             }
 
-            // Messages area with Dark Industrial theme
-            div { class: "chat-messages",
-                // Render all messages using use_signal
-                for (idx, msg) in messages.read().iter().enumerate() {
+            // Messages Area
+            div { class: "chat-messages", id: "chat-messages",
+                // Render messages
+                for (_idx, msg) in messages.read().iter().enumerate() {
                     div {
                         class: if msg.role == "user" {
                             "chat-message chat-message-user"
@@ -51,13 +69,15 @@ pub fn ChatContent() -> Element {
                         },
                         div { class: "chat-message-role", "{msg.role.to_uppercase()}" }
                         div { class: "chat-message-content", "{msg.content}" }
-                        div { class: "chat-message-time", "{msg.timestamp}" }
+                        div { class: "chat-message-time",
+                            "{format_timestamp(&msg.timestamp)}"
+                        }
                     }
                 }
 
-                // Show streaming response
+                // Streaming response preview
                 if !current_response.read().is_empty() {
-                    div { class: "chat-message chat-message-assistant chat-message-streaming",
+                    div { class: "chat-message chat-message-assistant",
                         div { class: "chat-message-role", "ASSISTANT" }
                         div { class: "chat-message-content",
                             "{current_response.read()}"
@@ -68,23 +88,33 @@ pub fn ChatContent() -> Element {
 
                 // Error display
                 if let Some(error) = error_message.read().as_ref() {
-                    div { class: "chat-error",
-                        "⚠️ {error}"
-                    }
+                    div { class: "chat-error", "⚠️ {error}" }
                 }
             }
 
-            // Input area
+            // Input Area
             div { class: "chat-input-container",
                 textarea {
                     class: "chat-input",
-                    placeholder: "Type your message here...",
+                    placeholder: "Ask Gemma anything...",
+                    rows: "1",
                     value: "{input}",
-                    oninput: move |event: dioxus::prelude::Event<FormData>| {
-                        input.set(event.value());
-                    },
+                    oninput: move |e| input.set(e.value()),
+                    disabled: *is_loading.read(),
+                    onkeydown: move |e| {
+                        if e.key() == Key::Enter {
+                            // Send message on Enter
+                            send_message(
+                                messages,
+                                input,
+                                is_loading,
+                                current_response,
+                                error_message,
+                                current_task,
+                            );
+                        }
+                    }
                 }
-                
                 button {
                     class: "chat-send-button",
                     disabled: *is_loading.read() || input.read().trim().is_empty(),
@@ -95,26 +125,21 @@ pub fn ChatContent() -> Element {
                             is_loading,
                             current_response,
                             error_message,
+                            current_task,
                         );
                     },
                     if *is_loading.read() {
                         "..."
                     } else {
-                        "Send (Ctrl+Enter)"
+                        "Send"
                     }
                 }
-            }
-
-            // Info footer
-            div { class: "chat-info",
-                p { "🚀 Powered by Candle + Metal (Apple Silicon M4)" }
-                p { "📡 Server: http://localhost:3000/inference/stream" }
             }
         }
     }
 }
 
-/// Send message to the server with SSE streaming
+// === MESSAGE SENDING LOGIC ===
 #[allow(clippy::too_many_arguments)]
 fn send_message(
     mut messages: Signal<Vec<ChatMessage>>,
@@ -122,8 +147,13 @@ fn send_message(
     mut is_loading: Signal<bool>,
     mut current_response: Signal<String>,
     mut error_message: Signal<Option<String>>,
+    mut current_task: Signal<Option<Task>>,
 ) {
-    // Get the user's message
+    // Cancel any ongoing request
+    if let Some(task) = current_task.take() {
+        task.cancel();
+    }
+
     let user_message = input.read().clone();
     if user_message.trim().is_empty() {
         return;
@@ -132,14 +162,14 @@ fn send_message(
     // Clear error
     error_message.set(None);
 
-    // Add user message to history
-    let mut current_messages = messages.read().clone();
-    current_messages.push(ChatMessage {
-        role: "user".to_string(),
-        content: user_message.clone(),
-        timestamp: chrono::Utc::now().to_rfc3339(),
+    // Add user message
+    messages.with_mut(|msgs| {
+        msgs.push(ChatMessage {
+            role: "user".to_string(),
+            content: user_message.clone(),
+            timestamp: chrono::Utc::now().to_rfc3339(),
+        });
     });
-    messages.set(current_messages);
 
     // Clear input
     input.set(String::new());
@@ -148,15 +178,13 @@ fn send_message(
     is_loading.set(true);
     current_response.set(String::new());
 
-    // --- FIX: Create Send-safe copies of state for async task ---
-    // Use spawn_local for Dioxus UI updates (desktop app has async runtime)
-    
-    dioxus::prelude::spawn(async move {
-        let client = reqwest::Client::new();
-        let url = "http://localhost:3000/inference/stream";
+    let endpoint = inference_endpoint();
 
+    // Spawn SSE request
+    let task = dioxus::prelude::spawn(async move {
+        let client = reqwest::Client::new();
         let response = client
-            .post(url)
+            .post(&endpoint)
             .json(&serde_json::json!({
                 "prompt": user_message,
                 "max_tokens": 500
@@ -184,13 +212,14 @@ fn send_message(
                                             }
                                             if data.get("finished").and_then(|v| v.as_bool()).unwrap_or(false) {
                                                 is_loading.set(false);
-                                                let mut current_messages = messages.read().clone();
-                                                current_messages.push(ChatMessage {
-                                                    role: "assistant".to_string(),
-                                                    content: buffer.clone(),
-                                                    timestamp: chrono::Utc::now().to_rfc3339(),
+                                                let final_buffer = buffer.clone();
+                                                messages.with_mut(|msgs| {
+                                                    msgs.push(ChatMessage {
+                                                        role: "assistant".to_string(),
+                                                        content: final_buffer,
+                                                        timestamp: chrono::Utc::now().to_rfc3339(),
+                                                    });
                                                 });
-                                                messages.set(current_messages);
                                                 current_response.set(String::new());
                                                 return;
                                             }
@@ -206,17 +235,18 @@ fn send_message(
                         }
                     }
                 }
-                
-                // Fallback if stream ends without explicit finish
+
+                // Fallback
                 if !buffer.is_empty() {
                     is_loading.set(false);
-                    let mut current_messages = messages.read().clone();
-                    current_messages.push(ChatMessage {
-                        role: "assistant".to_string(),
-                        content: buffer.clone(),
-                        timestamp: chrono::Utc::now().to_rfc3339(),
+                    let final_buffer = buffer.clone();
+                    messages.with_mut(|msgs| {
+                        msgs.push(ChatMessage {
+                            role: "assistant".to_string(),
+                            content: final_buffer,
+                            timestamp: chrono::Utc::now().to_rfc3339(),
+                        });
                     });
-                    messages.set(current_messages);
                     current_response.set(String::new());
                 }
             }
@@ -227,8 +257,18 @@ fn send_message(
             }
             Err(e) => {
                 is_loading.set(false);
-                error_message.set(Some(format!("Connection failed: {}. Make sure the server is running on localhost:3000", e)));
+                error_message.set(Some(format!("Connection failed: {}. Server on {}", e, endpoint)));
             }
         }
     });
+
+    current_task.set(Some(task));
+}
+
+// === UTILITIES ===
+fn format_timestamp(timestamp: &str) -> String {
+    // Parse ISO timestamp and format as readable time
+    timestamp.parse::<chrono::DateTime<chrono::Utc>>()
+        .map(|dt| dt.format("%H:%M").to_string())
+        .unwrap_or_else(|_| timestamp.to_string())
 }

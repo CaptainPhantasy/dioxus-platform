@@ -210,11 +210,10 @@ DIOXUS/
 
 ## 🔍 Known Issues
 
-### Port Configuration Mismatch
-- **Issue:** Desktop UI hardcoded to `localhost:3000`, server runs on `localhost:8080`
-- **Location:** `ui/src/app.rs:35,37,111`, `ui/src/components/chat.rs:156`
-- **Impact:** Desktop UI cannot connect to server without manual code changes
-- **Fix Needed:** Make UI port configurable via environment variable
+### ~~Port Configuration Mismatch~~ ✅ RESOLVED
+- **Issue:** Desktop UI was hardcoded to `localhost:3000`, server runs on `localhost:8080`
+- **Fix:** UI now defaults to `localhost:8080`
+- **Override:** Set `LEGACY_AI_SERVER_URL` environment variable if needed
 
 ### Unused Database Schema
 - **Issue:** Complete database schema created but no code uses it
