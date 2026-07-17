@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "gates": [
+    {
+      "name": "rust-recovery-checks",
+      "command": [
+        "sh",
+        "-c",
+        "/Users/douglastalley/.cargo/bin/cargo test -p core_engine -p server && /Users/douglastalley/.cargo/bin/cargo clippy -p core_engine -p server --all-targets -- -D warnings"
+      ],
+      "required": true
+    }
+  ],
+  "include": [
+    ".proofline.json",
+    "core_engine/src/**",
+    "server/src/**"
+  ],
+  "deny": [
+    ".env",
+    ".env.*",
+    "*.pem",
+    "*.key",
+    "target/**",
+    "node_modules/**",
+    ".git/**",
+    ".harness/**",
+    ".pi/**",
+    ".omp/**",
+    ".supercache/**",
+    ".floyd/**"
+  ],
+  "baseBranch": "main",
+  "publish": true
+}
